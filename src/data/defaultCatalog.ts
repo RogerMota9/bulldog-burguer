@@ -1,5 +1,5 @@
-import type { Addon, PublicMenuPayload, WeeklySchedule } from '../types';
-import { DEFAULT_DELIVERY_ZONES } from './deliveryZones';
+import type { Addon, PublicMenuPayload, WeeklySchedule } from '../types.ts';
+import { DEFAULT_DELIVERY_ZONES } from './deliveryZones.ts';
 
 export const DEFAULT_WEEKLY_SCHEDULE: WeeklySchedule = {
   dom: { enabled: true, open: '20:00', close: '02:00' },

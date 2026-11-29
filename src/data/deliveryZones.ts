@@ -61,7 +61,7 @@ export const DELIVERY_TIERS: DeliveryTier[] = [
   },
 ];
 
-import type { DeliveryZone } from '../types';
+import type { DeliveryZone } from '../types.ts';
 
 export type DeliveryNeighborhoodOption = DeliveryZone;
 
