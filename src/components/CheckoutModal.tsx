@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, Clock, Copy, ExternalLink, MapPin, Store, X } from 'lucide-react';
 import {
   getDeliveryFeeForNeighborhood,
+  normalizeDeliveryZones,
   OTHER_NEIGHBORHOOD_VALUE,
   SORTED_DELIVERY_NEIGHBORHOODS,
 } from '../data/deliveryZones';
@@ -58,11 +59,18 @@ export function CheckoutModal({ open, items, settings, onClose, onClearCart }: C
 
   if (!open) return null;
 
+  const normalizedZones = normalizeDeliveryZones(settings.delivery_zones);
+  const deliveryZones =
+    normalizedZones.length > 0 ? normalizedZones : SORTED_DELIVERY_NEIGHBORHOODS;
+  const uniqueFeeLabels = Array.from(new Set(deliveryZones.map((z) => z.fee)))
+    .sort((a, b) => a - b)
+    .map((fee) => formatCurrency(fee));
+
   const MIN_ORDER_VALUE = 20;
   const subtotal = getCartSubtotal(items);
   const missingForMinOrder = Math.max(0, MIN_ORDER_VALUE - subtotal);
   const belowMinOrder = missingForMinOrder > 0;
-  const neighborhoodFee = getDeliveryFeeForNeighborhood(form.neighborhood);
+  const neighborhoodFee = getDeliveryFeeForNeighborhood(form.neighborhood, deliveryZones);
   const deliveryFee: number | null =
     form.deliveryType === 'retirada'
       ? 0
@@ -274,7 +282,7 @@ export function CheckoutModal({ open, items, settings, onClose, onClearCart }: C
                       className="w-full min-h-[44px] rounded-xl bg-zinc-950 border border-white/10 px-3 text-sm text-white focus:outline-none focus:border-red-500 cursor-pointer"
                     >
                       <option value="">Selecione seu bairro...</option>
-                      {SORTED_DELIVERY_NEIGHBORHOODS.map(({ name, fee }) => (
+                      {deliveryZones.map(({ name, fee }) => (
                         <option key={name} value={name}>
                           {name} — {formatCurrency(fee)}
                         </option>
@@ -309,7 +317,9 @@ export function CheckoutModal({ open, items, settings, onClose, onClearCart }: C
                     </>
                   ) : (
                     <span className="text-zinc-400">
-                      Taxas de entrega: R$ 5,00 · R$ 6,00 · R$ 8,00 conforme o bairro selecionado.
+                      {uniqueFeeLabels.length > 0
+                        ? `Taxas de entrega: ${uniqueFeeLabels.join(' · ')} conforme o bairro selecionado.`
+                        : 'Selecione o bairro para calcular a taxa de entrega.'}
                     </span>
                   )}
                 </div>

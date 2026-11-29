@@ -535,6 +535,7 @@ export default function App() {
         open={cartOpen}
         items={cart}
         deliveryFee={settings?.delivery_fee || 0}
+        deliveryZones={settings?.delivery_zones || []}
         onClose={() => setCartOpen(false)}
         onUpdateQuantity={handleUpdateQuantity}
         onEditItem={handleEditCartItem}

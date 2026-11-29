@@ -1,5 +1,5 @@
 import { Minus, Pencil, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
-import type { CartItem } from '../types';
+import type { CartItem, DeliveryZone } from '../types';
 import { formatCurrency, getCartItemUnitTotal, getCartSubtotal } from '../utils/format';
 import { SafeFoodImage } from './BulldogLogo';
 
@@ -7,6 +7,7 @@ interface CartDrawerProps {
   open: boolean;
   items: CartItem[];
   deliveryFee: number;
+  deliveryZones?: DeliveryZone[];
   onClose: () => void;
   onUpdateQuantity: (cartItemId: string, delta: number) => void;
   onEditItem: (item: CartItem) => void;
@@ -18,6 +19,7 @@ export function CartDrawer({
   open,
   items,
   deliveryFee,
+  deliveryZones = [],
   onClose,
   onUpdateQuantity,
   onEditItem,
@@ -28,6 +30,19 @@ export function CartDrawer({
 
   const subtotal = getCartSubtotal(items);
   const totalQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
+  const fees = deliveryZones.map((z) => z.fee).filter((f) => Number.isFinite(f) && f >= 0);
+  const feeRangeLabel =
+    deliveryFee > 0
+      ? formatCurrency(deliveryFee)
+      : fees.length > 0
+        ? (() => {
+            const min = Math.min(...fees);
+            const max = Math.max(...fees);
+            return min === max
+              ? formatCurrency(min)
+              : `${formatCurrency(min)} a ${formatCurrency(max)}`;
+          })()
+        : 'R$ 5,00 a R$ 8,00';
 
   return (
     <div
@@ -180,9 +195,7 @@ export function CartDrawer({
               </div>
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>Taxa de entrega (por bairro)</span>
-                <span className="font-mono tabular-nums">
-                  {deliveryFee > 0 ? formatCurrency(deliveryFee) : 'R$ 5,00 a R$ 8,00'}
-                </span>
+                <span className="font-mono tabular-nums">{feeRangeLabel}</span>
               </div>
               <div className="flex items-center justify-between text-base font-bold text-white pt-1.5 border-t border-white/10">
                 <span>Subtotal</span>

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { hashPassword } from './auth.ts';
 import type { AdminRecord, AdminSessionRecord, DataStore, ProductInput } from './storeTypes.ts';
 import { DEFAULT_ADDONS_CATALOG, DEFAULT_PUBLIC_MENU } from '../src/data/defaultCatalog.ts';
+import { DEFAULT_DELIVERY_ZONES } from '../src/data/deliveryZones.ts';
 import type { Addon, Category, Product, StoreSettings } from '../src/types.ts';
 
 const TMP_BASE = '/tmp/bulldog';
@@ -151,7 +152,11 @@ export const vercelStore: DataStore = {
   },
 
   async getSettings(): Promise<StoreSettings> {
-    return loadState().settings;
+    const s = loadState().settings;
+    return {
+      ...s,
+      delivery_zones: Array.isArray(s.delivery_zones) ? s.delivery_zones : DEFAULT_DELIVERY_ZONES,
+    };
   },
 
   async updateSettings(settings: StoreSettings): Promise<StoreSettings> {

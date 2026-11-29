@@ -13,6 +13,7 @@ import {
 } from './auth.ts';
 import type { AuthenticatedRequest } from './auth.ts';
 import type { DataStore } from './storeTypes.ts';
+import { normalizeDeliveryZones } from '../src/data/deliveryZones.ts';
 
 function isValidUrlOrRelative(value: string): boolean {
   if (!value) return true;
@@ -263,6 +264,9 @@ export function createApiRouter(store: DataStore): express.Router {
       const currentSettings = await store.getSettings();
       const scheduleObj =
         body.schedule && typeof body.schedule === 'object' ? body.schedule : currentSettings.schedule;
+      const deliveryZones = Array.isArray(body.delivery_zones)
+        ? normalizeDeliveryZones(body.delivery_zones)
+        : currentSettings.delivery_zones;
 
       if (!storeName || !whatsappNumber || deliveryFee === null || paymentMethods.length === 0) {
         res.status(400).json({
@@ -295,6 +299,7 @@ export function createApiRouter(store: DataStore): express.Router {
         opening_hours: openingHours,
         contact_info: contactInfo,
         delivery_fee: deliveryFee,
+        delivery_zones: deliveryZones,
         payment_methods: paymentMethods,
         store_status_mode: storeStatusMode,
         schedule: scheduleObj,

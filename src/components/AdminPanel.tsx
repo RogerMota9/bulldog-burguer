@@ -8,6 +8,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  MapPin,
   Package,
   Pencil,
   Plus,
@@ -17,10 +18,12 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { normalizeDeliveryZones } from '../data/deliveryZones';
 import type {
   Addon,
   AdminOverviewPayload,
   Category,
+  DeliveryZone,
   Product,
   StoreSettings,
   StoreStatusMode,
@@ -33,7 +36,14 @@ interface AdminPanelProps {
   onDataChanged: () => void;
 }
 
-type AdminTab = 'dashboard' | 'products' | 'categories' | 'addons' | 'settings' | 'security';
+type AdminTab =
+  | 'dashboard'
+  | 'products'
+  | 'categories'
+  | 'addons'
+  | 'delivery'
+  | 'settings'
+  | 'security';
 
 function parsePriceInput(raw: string): number {
   const cleaned = raw.replace(/[^\d.,-]/g, '').trim();
@@ -143,6 +153,12 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
   // Settings form state
   const [settingsForm, setSettingsForm] = useState<StoreSettings | null>(null);
   const [newPaymentMethod, setNewPaymentMethod] = useState('');
+
+  // Delivery zones management state
+  const [newZoneName, setNewZoneName] = useState('');
+  const [newZoneFee, setNewZoneFee] = useState('');
+  const [editingZoneKey, setEditingZoneKey] = useState<string | null>(null);
+  const [editZoneForm, setEditZoneForm] = useState({ name: '', fee: '' });
 
   // Password change state
   const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
@@ -496,6 +512,109 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
     }
   };
 
+  const saveDeliveryZones = async (nextZones: DeliveryZone[], successMsg: string) => {
+    const baseSettings = settingsForm || overview?.settings;
+    if (!baseSettings || saving) return false;
+    const normalizedZones = normalizeDeliveryZones(nextZones);
+    setSaving(true);
+    try {
+      await authFetch('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...baseSettings,
+          delivery_zones: normalizedZones,
+        }),
+      });
+      showNotice('ok', successMsg);
+      await loadOverview();
+      onDataChanged();
+      return true;
+    } catch (err) {
+      showNotice('err', err instanceof Error ? err.message : 'Erro ao salvar bairros e taxas.');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAddDeliveryZone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const baseSettings = settingsForm || overview?.settings;
+    if (!baseSettings || saving) return;
+    const name = newZoneName.trim();
+    if (!name) {
+      showNotice('err', 'Informe o nome do bairro.');
+      return;
+    }
+    const fee = parsePriceInput(newZoneFee);
+    if (!Number.isFinite(fee) || fee < 0) {
+      showNotice('err', 'Informe uma taxa válida para o bairro (ex: 6,00).');
+      return;
+    }
+    const currentZones = normalizeDeliveryZones(baseSettings.delivery_zones);
+    const exists = currentZones.some((z) => z.name.trim().toLowerCase() === name.toLowerCase());
+    if (exists) {
+      showNotice('err', `O bairro "${name}" já está cadastrado. Edite-o na lista abaixo.`);
+      return;
+    }
+    const ok = await saveDeliveryZones(
+      [...currentZones, { name, fee }],
+      `Bairro "${name}" (${formatCurrency(fee)}) adicionado e salvo!`,
+    );
+    if (ok) {
+      setNewZoneName('');
+      setNewZoneFee('');
+    }
+  };
+
+  const handleSaveEditedZone = async (originalName: string) => {
+    const baseSettings = settingsForm || overview?.settings;
+    if (!baseSettings || saving) return;
+    const name = editZoneForm.name.trim();
+    if (!name) {
+      showNotice('err', 'Informe o nome do bairro.');
+      return;
+    }
+    const fee = parsePriceInput(editZoneForm.fee);
+    if (!Number.isFinite(fee) || fee < 0) {
+      showNotice('err', 'Informe uma taxa válida (ex: 6,00).');
+      return;
+    }
+    const currentZones = normalizeDeliveryZones(baseSettings.delivery_zones);
+    const duplicate = currentZones.some(
+      (z) =>
+        z.name.trim().toLowerCase() === name.toLowerCase() &&
+        z.name.trim().toLowerCase() !== originalName.trim().toLowerCase(),
+    );
+    if (duplicate) {
+      showNotice('err', `Já existe outro bairro chamado "${name}".`);
+      return;
+    }
+    const nextZones = currentZones.map((z) =>
+      z.name.trim().toLowerCase() === originalName.trim().toLowerCase() ? { name, fee } : z,
+    );
+    const ok = await saveDeliveryZones(
+      nextZones,
+      `Bairro "${name}" (${formatCurrency(fee)}) atualizado e salvo!`,
+    );
+    if (ok) {
+      setEditingZoneKey(null);
+    }
+  };
+
+  const handleRemoveDeliveryZone = async (zone: DeliveryZone) => {
+    const baseSettings = settingsForm || overview?.settings;
+    if (!baseSettings || saving) return;
+    const currentZones = normalizeDeliveryZones(baseSettings.delivery_zones);
+    const nextZones = currentZones.filter(
+      (z) => z.name.trim().toLowerCase() !== zone.name.trim().toLowerCase(),
+    );
+    if (editingZoneKey?.toLowerCase() === zone.name.trim().toLowerCase()) {
+      setEditingZoneKey(null);
+    }
+    await saveDeliveryZones(nextZones, `Bairro "${zone.name}" removido.`);
+  };
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pwdForm.newPassword.length < 8) {
@@ -601,6 +720,7 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
     { id: 'products', label: 'Produtos', icon: Package },
     { id: 'categories', label: 'Categorias', icon: FolderKanban },
     { id: 'addons', label: 'Adicionais', icon: SlidersHorizontal },
+    { id: 'delivery', label: 'Bairros e Taxas', icon: MapPin },
     { id: 'settings', label: 'Configurações', icon: SettingsIcon },
     { id: 'security', label: 'Alterar Senha', icon: KeyRound },
   ];
@@ -733,7 +853,7 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
 
                   <div className="rounded-2xl bg-[#141418] border border-white/10 p-5 space-y-4">
                     <h2 className="text-base font-semibold text-white">Atalhos rápidos</h2>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                       <button
                         type="button"
                         onClick={() => {
@@ -758,6 +878,13 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
                         className="min-h-[48px] px-4 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-sm font-medium text-white transition-colors cursor-pointer"
                       >
                         Gerenciar adicionais
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('delivery')}
+                        className="min-h-[48px] px-4 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-sm font-medium text-white transition-colors cursor-pointer"
+                      >
+                        Bairros e taxas
                       </button>
                       <button
                         type="button"
@@ -1059,6 +1186,190 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* TAB: DELIVERY ZONES */}
+              {tab === 'delivery' && (settingsForm || overview?.settings) && (
+                <div className="space-y-5">
+                  <div>
+                    <h1 className="font-display text-3xl font-bold text-white">Bairros e Taxas</h1>
+                    <p className="text-sm text-zinc-400 mt-1">
+                      Adicione, edite ou remova bairros de entrega e suas taxas. As alterações são salvas e publicadas imediatamente no cardápio.
+                    </p>
+                  </div>
+
+                  <form
+                    onSubmit={handleAddDeliveryZone}
+                    className="rounded-2xl bg-[#141418] border border-white/10 p-5 space-y-4"
+                  >
+                    <h2 className="text-base font-semibold text-white">Adicionar novo bairro</h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                      <div className="sm:col-span-6">
+                        <label
+                          htmlFor="new-zone-name"
+                          className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                        >
+                          Nome do bairro *
+                        </label>
+                        <input
+                          id="new-zone-name"
+                          type="text"
+                          required
+                          value={newZoneName}
+                          onChange={(e) => setNewZoneName(e.target.value)}
+                          placeholder="Ex: Novo Horizonte"
+                          className="w-full min-h-[44px] rounded-xl bg-zinc-900 border border-white/10 px-3.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-red-500"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label
+                          htmlFor="new-zone-fee"
+                          className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                        >
+                          Taxa (R$) *
+                        </label>
+                        <input
+                          id="new-zone-fee"
+                          type="text"
+                          required
+                          value={newZoneFee}
+                          onChange={(e) => setNewZoneFee(e.target.value)}
+                          placeholder="6,00"
+                          className="w-full min-h-[44px] rounded-xl bg-zinc-900 border border-white/10 px-3.5 text-sm text-white font-mono placeholder:text-zinc-500 focus:outline-none focus:border-red-500"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <button
+                          type="submit"
+                          disabled={saving}
+                          className="w-full min-h-[44px] px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>{saving ? 'Salvando...' : 'Adicionar bairro'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+
+                  {(() => {
+                    const zones = normalizeDeliveryZones(
+                      (settingsForm || overview?.settings)?.delivery_zones,
+                    );
+                    return (
+                      <div className="rounded-2xl bg-[#141418] border border-white/10 p-5 space-y-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="text-base font-semibold text-white">
+                            Bairros cadastrados ({zones.length})
+                          </h2>
+                        </div>
+
+                        {zones.length === 0 ? (
+                          <p className="text-sm text-zinc-400">
+                            Nenhum bairro cadastrado. Adicione um bairro acima.
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {zones.map((zone) => {
+                              const isEditing =
+                                editingZoneKey?.toLowerCase() === zone.name.toLowerCase();
+                              return (
+                                <div
+                                  key={zone.name}
+                                  className="rounded-xl bg-zinc-900/80 border border-white/10 p-3.5 flex flex-col gap-3"
+                                >
+                                  {isEditing ? (
+                                    <div className="space-y-3">
+                                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                        <input
+                                          type="text"
+                                          value={editZoneForm.name}
+                                          onChange={(e) =>
+                                            setEditZoneForm((prev) => ({
+                                              ...prev,
+                                              name: e.target.value,
+                                            }))
+                                          }
+                                          placeholder="Nome do bairro"
+                                          className="sm:col-span-2 min-h-[40px] rounded-lg bg-zinc-950 border border-white/15 px-3 text-sm text-white"
+                                        />
+                                        <input
+                                          type="text"
+                                          value={editZoneForm.fee}
+                                          onChange={(e) =>
+                                            setEditZoneForm((prev) => ({
+                                              ...prev,
+                                              fee: e.target.value,
+                                            }))
+                                          }
+                                          placeholder="6,00"
+                                          className="min-h-[40px] rounded-lg bg-zinc-950 border border-white/15 px-3 text-sm text-white font-mono"
+                                        />
+                                      </div>
+                                      <div className="flex justify-end gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingZoneKey(null)}
+                                          className="min-h-[36px] px-3 rounded-lg border border-white/15 text-xs text-zinc-300 cursor-pointer"
+                                        >
+                                          Cancelar
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={saving}
+                                          onClick={() => void handleSaveEditedZone(zone.name)}
+                                          className="min-h-[36px] px-3.5 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-xs font-semibold text-white cursor-pointer"
+                                        >
+                                          {saving ? 'Salvando...' : 'Salvar'}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div className="flex items-center justify-between gap-3">
+                                      <div className="min-w-0">
+                                        <p className="text-sm font-semibold text-white truncate">
+                                          {zone.name}
+                                        </p>
+                                        <p className="font-mono text-xs font-semibold text-amber-300 tabular-nums mt-0.5">
+                                          Taxa: {formatCurrency(zone.fee)}
+                                        </p>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          disabled={saving}
+                                          onClick={() => {
+                                            setEditingZoneKey(zone.name);
+                                            setEditZoneForm({
+                                              name: zone.name,
+                                              fee: zone.fee.toFixed(2).replace('.', ','),
+                                            });
+                                          }}
+                                          className="min-h-[36px] px-2.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-white/10 text-xs font-medium text-white inline-flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <Pencil className="w-3.5 h-3.5" />
+                                          <span>Editar</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={saving}
+                                          onClick={() => void handleRemoveDeliveryZone(zone)}
+                                          aria-label={`Remover ${zone.name}`}
+                                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bg-zinc-950 hover:bg-red-600/20 border border-white/10 text-red-400 cursor-pointer"
+                                        >
+                                          <Trash2 className="w-4 h-4" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 

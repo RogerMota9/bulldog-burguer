@@ -4,7 +4,8 @@ import path from 'node:path';
 import { hashPassword } from './auth.ts';
 import type { DataStore, ProductInput } from './storeTypes.ts';
 import { DEFAULT_ADDONS_CATALOG, DEFAULT_PUBLIC_MENU, DEFAULT_WEEKLY_SCHEDULE } from '../src/data/defaultCatalog.ts';
-import type { Addon, Category, Product, StoreSettings, StoreStatusMode, WeeklySchedule } from '../src/types.ts';
+import { DEFAULT_DELIVERY_ZONES, normalizeDeliveryZones } from '../src/data/deliveryZones.ts';
+import type { Addon, Category, DeliveryZone, Product, StoreSettings, StoreStatusMode, WeeklySchedule } from '../src/types.ts';
 
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
@@ -91,6 +92,7 @@ export function initDatabase(): void {
       opening_hours TEXT NOT NULL,
       contact_info TEXT NOT NULL,
       delivery_fee REAL NOT NULL DEFAULT 0,
+      delivery_zones_json TEXT NOT NULL DEFAULT '',
       payment_methods_json TEXT NOT NULL,
       store_status_mode TEXT NOT NULL DEFAULT 'auto',
       schedule_json TEXT NOT NULL DEFAULT ''
@@ -152,6 +154,9 @@ export function initDatabase(): void {
   if (!colNames.has('schedule_json')) {
     db.exec("ALTER TABLE settings ADD COLUMN schedule_json TEXT NOT NULL DEFAULT ''");
   }
+  if (!colNames.has('delivery_zones_json')) {
+    db.exec("ALTER TABLE settings ADD COLUMN delivery_zones_json TEXT NOT NULL DEFAULT ''");
+  }
 
   const existingAdmin = db.prepare('SELECT id FROM admins LIMIT 1').get();
   if (!existingAdmin) {
@@ -167,9 +172,9 @@ export function initDatabase(): void {
       `INSERT INTO settings (
         id, store_name, logo_url, banner_title, banner_subtitle, banner_image_url,
         about_title, about_description, about_image_url, whatsapp_number, address,
-        opening_hours, contact_info, delivery_fee, payment_methods_json,
+        opening_hours, contact_info, delivery_fee, delivery_zones_json, payment_methods_json,
         store_status_mode, schedule_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       1,
       'Bulldog',
@@ -185,6 +190,7 @@ export function initDatabase(): void {
       'Todos os dias · 20:00 às 02:00',
       '(31) 97339-1048 · @bulldog_delivery_',
       0,
+      JSON.stringify(DEFAULT_DELIVERY_ZONES),
       JSON.stringify(['Dinheiro', 'Pix', 'Cartão de crédito', 'Cartão de débito']),
       'auto',
       JSON.stringify(DEFAULT_WEEKLY_SCHEDULE),
@@ -337,6 +343,7 @@ export function getSettings(): StoreSettings {
     opening_hours: string;
     contact_info: string;
     delivery_fee: number;
+    delivery_zones_json: string;
     payment_methods_json: string;
     store_status_mode: string;
     schedule_json: string;
@@ -347,6 +354,18 @@ export function getSettings(): StoreSettings {
     const parsed = JSON.parse(row.payment_methods_json);
     if (Array.isArray(parsed)) {
       paymentMethods = parsed.filter((m): m is string => typeof m === 'string' && m.trim().length > 0);
+    }
+  } catch {
+    // keep default
+  }
+
+  let deliveryZones: DeliveryZone[] = DEFAULT_DELIVERY_ZONES;
+  try {
+    if (row.delivery_zones_json && row.delivery_zones_json.trim()) {
+      const parsed = JSON.parse(row.delivery_zones_json);
+      if (Array.isArray(parsed)) {
+        deliveryZones = normalizeDeliveryZones(parsed);
+      }
     }
   } catch {
     // keep default
@@ -380,6 +399,7 @@ export function getSettings(): StoreSettings {
     opening_hours: row.opening_hours,
     contact_info: row.contact_info,
     delivery_fee: Number(row.delivery_fee || 0),
+    delivery_zones: deliveryZones,
     payment_methods: paymentMethods,
     store_status_mode: mode,
     schedule,
@@ -588,6 +608,7 @@ export const sqliteStore: DataStore = {
         opening_hours = ?,
         contact_info = ?,
         delivery_fee = ?,
+        delivery_zones_json = ?,
         payment_methods_json = ?,
         store_status_mode = ?,
         schedule_json = ?
@@ -606,6 +627,7 @@ export const sqliteStore: DataStore = {
       next.opening_hours,
       next.contact_info,
       next.delivery_fee,
+      JSON.stringify(next.delivery_zones),
       JSON.stringify(next.payment_methods),
       next.store_status_mode,
       JSON.stringify(next.schedule),

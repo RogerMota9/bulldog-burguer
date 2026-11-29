@@ -10,6 +10,11 @@ export interface DaySchedule {
 
 export type WeeklySchedule = Record<DayKey, DaySchedule>;
 
+export interface DeliveryZone {
+  name: string;
+  fee: number;
+}
+
 export interface StoreSettings {
   id: number;
   store_name: string;
@@ -25,6 +30,7 @@ export interface StoreSettings {
   opening_hours: string;
   contact_info: string;
   delivery_fee: number;
+  delivery_zones: DeliveryZone[];
   payment_methods: string[];
   store_status_mode: StoreStatusMode;
   schedule: WeeklySchedule;

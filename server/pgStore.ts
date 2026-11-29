@@ -7,9 +7,11 @@ import {
   DEFAULT_PUBLIC_MENU,
   DEFAULT_WEEKLY_SCHEDULE,
 } from '../src/data/defaultCatalog.ts';
+import { DEFAULT_DELIVERY_ZONES, normalizeDeliveryZones } from '../src/data/deliveryZones.ts';
 import type {
   Addon,
   Category,
+  DeliveryZone,
   Product,
   StoreSettings,
   StoreStatusMode,
@@ -94,6 +96,22 @@ function parseSchedule(raw: unknown): WeeklySchedule {
     };
   }
   return structuredClone(DEFAULT_WEEKLY_SCHEDULE);
+}
+
+function parseDeliveryZones(raw: unknown): DeliveryZone[] {
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return normalizeDeliveryZones(parsed);
+      }
+    } catch {
+      return DEFAULT_DELIVERY_ZONES;
+    }
+  } else if (Array.isArray(raw)) {
+    return normalizeDeliveryZones(raw);
+  }
+  return DEFAULT_DELIVERY_ZONES;
 }
 
 async function seedCatalogInTx(client: PoolClient): Promise<void> {
@@ -192,6 +210,7 @@ async function ensureInitialized(): Promise<Pool> {
             opening_hours TEXT NOT NULL,
             contact_info TEXT NOT NULL,
             delivery_fee DOUBLE PRECISION NOT NULL DEFAULT 0,
+            delivery_zones_json TEXT NOT NULL DEFAULT '',
             payment_methods_json TEXT NOT NULL,
             store_status_mode TEXT NOT NULL DEFAULT 'auto',
             schedule_json TEXT NOT NULL DEFAULT ''
@@ -237,6 +256,7 @@ async function ensureInitialized(): Promise<Pool> {
           ALTER TABLE settings ADD COLUMN IF NOT EXISTS logo_url TEXT NOT NULL DEFAULT '';
           ALTER TABLE settings ADD COLUMN IF NOT EXISTS store_status_mode TEXT NOT NULL DEFAULT 'auto';
           ALTER TABLE settings ADD COLUMN IF NOT EXISTS schedule_json TEXT NOT NULL DEFAULT '';
+          ALTER TABLE settings ADD COLUMN IF NOT EXISTS delivery_zones_json TEXT NOT NULL DEFAULT '';
         `);
 
         const adminRes = await client.query('SELECT id FROM admins LIMIT 1');
@@ -254,9 +274,9 @@ async function ensureInitialized(): Promise<Pool> {
             `INSERT INTO settings (
               id, store_name, logo_url, banner_title, banner_subtitle, banner_image_url,
               about_title, about_description, about_image_url, whatsapp_number, address,
-              opening_hours, contact_info, delivery_fee, payment_methods_json,
+              opening_hours, contact_info, delivery_fee, delivery_zones_json, payment_methods_json,
               store_status_mode, schedule_json
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
             ON CONFLICT (id) DO NOTHING`,
             [
               1,
@@ -273,6 +293,7 @@ async function ensureInitialized(): Promise<Pool> {
               s.opening_hours,
               s.contact_info,
               s.delivery_fee,
+              JSON.stringify(s.delivery_zones),
               JSON.stringify(s.payment_methods),
               s.store_status_mode,
               JSON.stringify(s.schedule),
@@ -482,6 +503,7 @@ export const pgStore: DataStore = {
       opening_hours: String(row.opening_hours ?? ''),
       contact_info: String(row.contact_info ?? ''),
       delivery_fee: Number(row.delivery_fee ?? 0),
+      delivery_zones: parseDeliveryZones(row.delivery_zones_json),
       payment_methods: parsePaymentMethods(row.payment_methods_json),
       store_status_mode: mode,
       schedule: parseSchedule(row.schedule_json),
@@ -505,9 +527,10 @@ export const pgStore: DataStore = {
         opening_hours = $11,
         contact_info = $12,
         delivery_fee = $13,
-        payment_methods_json = $14,
-        store_status_mode = $15,
-        schedule_json = $16
+        delivery_zones_json = $14,
+        payment_methods_json = $15,
+        store_status_mode = $16,
+        schedule_json = $17
       WHERE id = 1`,
       [
         next.store_name,
@@ -523,6 +546,7 @@ export const pgStore: DataStore = {
         next.opening_hours,
         next.contact_info,
         next.delivery_fee,
+        JSON.stringify(next.delivery_zones),
         JSON.stringify(next.payment_methods),
         next.store_status_mode,
         JSON.stringify(next.schedule),

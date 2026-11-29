@@ -61,27 +61,40 @@ export const DELIVERY_TIERS: DeliveryTier[] = [
   },
 ];
 
-export interface DeliveryNeighborhoodOption {
-  name: string;
-  fee: number;
-}
+import type { DeliveryZone } from '../types';
 
-export const SORTED_DELIVERY_NEIGHBORHOODS: DeliveryNeighborhoodOption[] = DELIVERY_TIERS.flatMap(
-  (tier) => tier.neighborhoods.map((name) => ({ name, fee: tier.fee })),
+export type DeliveryNeighborhoodOption = DeliveryZone;
+
+export const SORTED_DELIVERY_NEIGHBORHOODS: DeliveryZone[] = DELIVERY_TIERS.flatMap((tier) =>
+  tier.neighborhoods.map((name) => ({ name, fee: tier.fee })),
 ).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 
-const NEIGHBORHOOD_FEE_MAP = new Map<string, number>();
-for (const tier of DELIVERY_TIERS) {
-  for (const name of tier.neighborhoods) {
-    NEIGHBORHOOD_FEE_MAP.set(name.toLowerCase(), tier.fee);
+export const DEFAULT_DELIVERY_ZONES: DeliveryZone[] = SORTED_DELIVERY_NEIGHBORHOODS;
+
+export function normalizeDeliveryZones(raw: unknown): DeliveryZone[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Map<string, DeliveryZone>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as { name?: unknown; fee?: unknown };
+    const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+    const feeNum = Number(rec.fee);
+    if (!name || !Number.isFinite(feeNum) || feeNum < 0) continue;
+    const fee = Math.round(feeNum * 100) / 100;
+    seen.set(name.toLowerCase(), { name, fee });
   }
+  return Array.from(seen.values()).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
-export function getDeliveryFeeForNeighborhood(neighborhood: string): number | null {
+export function getDeliveryFeeForNeighborhood(
+  neighborhood: string,
+  zones?: DeliveryZone[],
+): number | null {
   const normalized = neighborhood.trim().toLowerCase();
   if (!normalized || normalized === OTHER_NEIGHBORHOOD_VALUE.toLowerCase()) {
     return null;
   }
-  const exact = NEIGHBORHOOD_FEE_MAP.get(normalized);
-  return exact !== undefined ? exact : null;
+  const source = zones && zones.length > 0 ? zones : DEFAULT_DELIVERY_ZONES;
+  const match = source.find((z) => z.name.trim().toLowerCase() === normalized);
+  return match ? match.fee : null;
 }

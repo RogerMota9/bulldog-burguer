@@ -1,4 +1,5 @@
 import type { Addon, PublicMenuPayload, WeeklySchedule } from '../types';
+import { DEFAULT_DELIVERY_ZONES } from './deliveryZones';
 
 export const DEFAULT_WEEKLY_SCHEDULE: WeeklySchedule = {
   dom: { enabled: true, open: '20:00', close: '02:00' },
@@ -52,6 +53,7 @@ export const DEFAULT_PUBLIC_MENU: PublicMenuPayload = {
     opening_hours: 'Todos os dias · 20:00 às 02:00',
     contact_info: '(31) 97339-1048 · @bulldog_delivery_',
     delivery_fee: 0,
+    delivery_zones: DEFAULT_DELIVERY_ZONES,
     payment_methods: ['Dinheiro', 'Pix', 'Cartão de crédito', 'Cartão de débito'],
     store_status_mode: 'auto',
     schedule: DEFAULT_WEEKLY_SCHEDULE,
