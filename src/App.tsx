@@ -55,7 +55,7 @@ export default function App() {
 
   const fetchMenu = useCallback(async () => {
     try {
-      const res = await fetch('/api/menu');
+      const res = await fetch('/api/menu', { cache: 'no-store' });
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok || !contentType.includes('application/json')) {
         throw new Error('Backend API unavailable');

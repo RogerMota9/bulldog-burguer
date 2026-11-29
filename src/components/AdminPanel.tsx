@@ -35,6 +35,24 @@ interface AdminPanelProps {
 
 type AdminTab = 'dashboard' | 'products' | 'categories' | 'addons' | 'settings' | 'security';
 
+function parsePriceInput(raw: string): number {
+  const cleaned = raw.replace(/[^\d.,-]/g, '').trim();
+  if (!cleaned) return Number.NaN;
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+  let normalized = cleaned;
+  if (hasComma && hasDot) {
+    normalized =
+      cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')
+        ? cleaned.replaceAll('.', '').replace(',', '.')
+        : cleaned.replaceAll(',', '');
+  } else if (hasComma) {
+    normalized = cleaned.replace(',', '.');
+  }
+  const num = Number(normalized);
+  return Number.isFinite(num) ? Math.round(num * 100) / 100 : Number.NaN;
+}
+
 async function readAndCompressImage(file: File): Promise<string> {
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -43,14 +61,14 @@ async function readAndCompressImage(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 
-  if (file.type === 'image/gif' || file.size <= 350 * 1024) {
+  if (file.type === 'image/gif' || file.size <= 150 * 1024) {
     return rawDataUrl;
   }
 
   return new Promise<string>((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 1280;
+      const maxDim = 960;
       let { width, height } = img;
       if (width > maxDim || height > maxDim) {
         if (width >= height) {
@@ -71,7 +89,7 @@ async function readAndCompressImage(file: File): Promise<string> {
       }
       ctx.drawImage(img, 0, 0, width, height);
       const outMime = file.type === 'image/png' ? 'image/webp' : 'image/jpeg';
-      const compressed = canvas.toDataURL(outMime, 0.82);
+      const compressed = canvas.toDataURL(outMime, 0.8);
       resolve(compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
     };
     img.onerror = () => resolve(rawDataUrl);
@@ -109,6 +127,7 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
     addon_ids: [] as number[],
   });
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [productFilterCat, setProductFilterCat] = useState<number>(0);
 
   // Category modal/form state
@@ -293,29 +312,38 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    const parsedPrice = parsePriceInput(prodForm.price);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      showNotice('err', 'Informe um preço válido (ex: 29,90).');
+      return;
+    }
+    setSaving(true);
     try {
       const payload = {
         ...prodForm,
-        price: Number(prodForm.price.replace(',', '.')),
+        price: parsedPrice,
       };
       if (editingProduct) {
         await authFetch(`/api/admin/products/${editingProduct.id}`, {
           method: 'PUT',
           body: JSON.stringify(payload),
         });
-        showNotice('ok', 'Produto atualizado no cardápio.');
+        showNotice('ok', 'Produto atualizado e salvo com sucesso.');
       } else {
         await authFetch('/api/admin/products', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
-        showNotice('ok', 'Produto cadastrado com sucesso.');
+        showNotice('ok', 'Produto cadastrado e salvo com sucesso.');
       }
       setProductModalOpen(false);
       await loadOverview();
       onDataChanged();
     } catch (err) {
       showNotice('err', err instanceof Error ? err.message : 'Erro ao salvar produto.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -345,25 +373,29 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
 
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     try {
       if (editingCategory) {
         await authFetch(`/api/admin/categories/${editingCategory.id}`, {
           method: 'PUT',
           body: JSON.stringify(catForm),
         });
-        showNotice('ok', 'Categoria atualizada.');
+        showNotice('ok', 'Categoria atualizada e salva.');
       } else {
         await authFetch('/api/admin/categories', {
           method: 'POST',
           body: JSON.stringify(catForm),
         });
-        showNotice('ok', 'Categoria criada.');
+        showNotice('ok', 'Categoria criada e salva.');
       }
       setCatModalOpen(false);
       await loadOverview();
       onDataChanged();
     } catch (err) {
       showNotice('err', err instanceof Error ? err.message : 'Erro ao salvar categoria.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -388,10 +420,17 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
 
   const handleSaveAddon = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    const parsedPrice = parsePriceInput(addonForm.price);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      showNotice('err', 'Informe um preço válido para o adicional (ex: 5,00).');
+      return;
+    }
+    setSaving(true);
     try {
       const payload = {
         name: addonForm.name,
-        price: Number(addonForm.price.replace(',', '.')),
+        price: parsedPrice,
         active: addonForm.active,
       };
       if (editingAddon) {
@@ -399,19 +438,21 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
           method: 'PUT',
           body: JSON.stringify(payload),
         });
-        showNotice('ok', 'Adicional atualizado.');
+        showNotice('ok', 'Adicional atualizado e salvo.');
       } else {
         await authFetch('/api/admin/addons', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
-        showNotice('ok', 'Adicional criado.');
+        showNotice('ok', 'Adicional criado e salvo.');
       }
       setAddonModalOpen(false);
       await loadOverview();
       onDataChanged();
     } catch (err) {
       showNotice('err', err instanceof Error ? err.message : 'Erro ao salvar adicional.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -438,7 +479,8 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!settingsForm) return;
+    if (!settingsForm || saving) return;
+    setSaving(true);
     try {
       await authFetch('/api/admin/settings', {
         method: 'PUT',
@@ -449,6 +491,8 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
       onDataChanged();
     } catch (err) {
       showNotice('err', err instanceof Error ? err.message : 'Erro ao salvar configurações.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1358,10 +1402,14 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
                   <div className="flex justify-end">
                     <button
                       type="submit"
-                      disabled={uploadingImage}
+                      disabled={uploadingImage || saving}
                       className="min-h-[48px] px-6 py-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
                     >
-                      {uploadingImage ? 'Enviando imagem...' : 'Salvar configurações'}
+                      {uploadingImage
+                        ? 'Enviando imagem...'
+                        : saving
+                          ? 'Salvando alterações...'
+                          : 'Salvar alterações'}
                     </button>
                   </div>
                 </form>
@@ -1631,10 +1679,14 @@ export function AdminPanel({ onBackToMenu, onDataChanged }: AdminPanelProps) {
               </button>
               <button
                 type="submit"
-                disabled={uploadingImage}
-                className="min-h-[44px] px-5 rounded-xl bg-red-600 hover:bg-red-700 text-sm font-semibold text-white cursor-pointer"
+                disabled={uploadingImage || saving}
+                className="min-h-[44px] px-5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-sm font-semibold text-white cursor-pointer"
               >
-                {uploadingImage ? 'Enviando foto...' : 'Salvar produto'}
+                {uploadingImage
+                  ? 'Enviando foto...'
+                  : saving
+                    ? 'Salvando...'
+                    : 'Salvar produto'}
               </button>
             </div>
           </form>

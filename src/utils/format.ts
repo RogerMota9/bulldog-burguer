@@ -119,11 +119,40 @@ export function formatCurrency(value: number): string {
   }).format(Number.isFinite(value) ? value : 0);
 }
 
+const ANTI_FRAUD_DIGIT_MAP: Record<string, string> = {
+  '0': '𝟘',
+  '1': '𝟙',
+  '2': '𝟚',
+  '3': '𝟛',
+  '4': '𝟜',
+  '5': '𝟝',
+  '6': '𝟞',
+  '7': '𝟟',
+  '8': '𝟠',
+  '9': '𝟡',
+};
+
+export function toStylizedPriceText(text: string): string {
+  return text.replace(/[0-9]/g, (d) => ANTI_FRAUD_DIGIT_MAP[d] ?? d);
+}
+
+export function formatWhatsAppCurrency(value: number): string {
+  const numeric = Number.isFinite(value) ? value : 0;
+  const formattedNumber = new Intl.NumberFormat('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(numeric);
+  return `𝐑$ ${toStylizedPriceText(formattedNumber)}`;
+}
+
 export function isSafeMediaUrl(url: string | undefined | null): boolean {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim();
   if (!trimmed) return false;
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return true;
+  }
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -178,9 +207,9 @@ export function buildWhatsAppOrderMessage(
   for (const item of items) {
     lines.push('');
     const itemLineTotal = getCartItemUnitTotal(item) * item.quantity;
-    lines.push(`${item.quantity}x ${item.name} — ${formatCurrency(itemLineTotal)}`);
+    lines.push(`${item.quantity}x ${item.name} — ${formatWhatsAppCurrency(itemLineTotal)}`);
     for (const addon of item.addons) {
-      lines.push(`- Adicional de ${addon.name} — ${formatCurrency(addon.price)}`);
+      lines.push(`- Adicional de ${addon.name} — ${formatWhatsAppCurrency(addon.price)}`);
     }
     if (item.notes.trim()) {
       lines.push(`Observação: ${item.notes.trim()}`);
@@ -196,7 +225,7 @@ export function buildWhatsAppOrderMessage(
     lines.push('');
     lines.push('TROCO:');
     if (form.needsChange && form.changeFor.trim()) {
-      lines.push(`Troco para ${form.changeFor.trim()}.`);
+      lines.push(`Troco para ${toStylizedPriceText(form.changeFor.trim())}.`);
     } else {
       lines.push('Não precisa.');
     }
@@ -212,8 +241,8 @@ export function buildWhatsAppOrderMessage(
     lines.push('');
     if (isFeePending) {
       lines.push('Taxa de entrega: A confirmar conforme o bairro');
-    } else if (appliedDeliveryFee > 0) {
-      lines.push(`Taxa de entrega: ${formatCurrency(appliedDeliveryFee)}`);
+    } else {
+      lines.push(`Taxa de entrega: ${formatWhatsAppCurrency(appliedDeliveryFee)}`);
     }
   }
 
@@ -221,8 +250,8 @@ export function buildWhatsAppOrderMessage(
   lines.push('-------------------------');
   lines.push(
     isFeePending
-      ? `TOTAL DOS ITENS: ${formatCurrency(total)} (+ taxa de entrega)`
-      : `TOTAL DO PEDIDO: ${formatCurrency(total)}`,
+      ? `TOTAL DOS ITENS: ${formatWhatsAppCurrency(total)} (+ taxa de entrega)`
+      : `TOTAL DO PEDIDO: ${formatWhatsAppCurrency(total)}`,
   );
 
   return lines.join('\n');

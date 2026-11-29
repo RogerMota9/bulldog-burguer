@@ -17,6 +17,9 @@ import type { DataStore } from './storeTypes.ts';
 function isValidUrlOrRelative(value: string): boolean {
   if (!value) return true;
   if (value.startsWith('/')) return !value.startsWith('//');
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value)) {
+    return value.length <= 2_800_000;
+  }
   try {
     const parsed = new URL(value);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -99,6 +102,11 @@ async function uploadBufferToCloudinary(
 export function createApiRouter(store: DataStore): express.Router {
   const router = express.Router();
   const requireAdmin = createRequireAdmin(store);
+
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    next();
+  });
 
   // --- PUBLIC API ---
   router.get('/health', (_req, res) => {
@@ -325,25 +333,26 @@ export function createApiRouter(store: DataStore): express.Router {
       }
 
       if (process.env.VERCEL === '1') {
-        res.status(400).json({
-          error:
-            'Configure CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY e CLOUDINARY_API_SECRET na Vercel para salvar fotos permanentemente.',
-        });
+        res.json({ url: dataUrl });
         return;
       }
 
-      const ext = mime === 'image/jpeg' || mime === 'image/jpg' ? 'jpg' : mime.split('/')[1];
-      const filename = `${crypto.randomUUID()}.${ext}`;
-      fs.mkdirSync(store.uploadsDir, { recursive: true });
-      const resolved = path.resolve(store.uploadsDir, filename);
+      try {
+        const ext = mime === 'image/jpeg' || mime === 'image/jpg' ? 'jpg' : mime.split('/')[1];
+        const filename = `${crypto.randomUUID()}.${ext}`;
+        fs.mkdirSync(store.uploadsDir, { recursive: true });
+        const resolved = path.resolve(store.uploadsDir, filename);
 
-      if (!resolved.startsWith(store.uploadsDir + path.sep)) {
-        res.status(400).json({ error: 'Caminho de arquivo inválido.' });
-        return;
+        if (!resolved.startsWith(store.uploadsDir + path.sep)) {
+          res.status(400).json({ error: 'Caminho de arquivo inválido.' });
+          return;
+        }
+
+        fs.writeFileSync(resolved, buffer);
+        res.json({ url: `/uploads/${filename}` });
+      } catch {
+        res.json({ url: dataUrl });
       }
-
-      fs.writeFileSync(resolved, buffer);
-      res.json({ url: `/uploads/${filename}` });
     } catch (err) {
       console.error('Upload error:', err);
       res.status(500).json({ error: err instanceof Error ? err.message : 'Erro ao enviar imagem.' });

@@ -31,6 +31,11 @@ app.use(express.json({ limit: '8mb' }));
 app.use('/uploads', express.static(UPLOADS_DIR));
 app.use('/assets', express.static(path.resolve(process.cwd(), 'public/assets')));
 app.use('/api', createApiRouter(activeStore));
+app.use('/api', (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('API error:', err);
+  const message = err instanceof Error ? err.message : 'Erro interno do servidor.';
+  res.status(500).json({ error: message });
+});
 
 async function startServer(): Promise<void> {
   if (process.env.NODE_ENV === 'production') {

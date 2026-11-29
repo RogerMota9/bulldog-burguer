@@ -233,6 +233,10 @@ async function ensureInitialized(): Promise<Pool> {
             addon_id INTEGER NOT NULL REFERENCES addons(id) ON DELETE CASCADE,
             PRIMARY KEY (product_id, addon_id)
           );
+
+          ALTER TABLE settings ADD COLUMN IF NOT EXISTS logo_url TEXT NOT NULL DEFAULT '';
+          ALTER TABLE settings ADD COLUMN IF NOT EXISTS store_status_mode TEXT NOT NULL DEFAULT 'auto';
+          ALTER TABLE settings ADD COLUMN IF NOT EXISTS schedule_json TEXT NOT NULL DEFAULT '';
         `);
 
         const adminRes = await client.query('SELECT id FROM admins LIMIT 1');
